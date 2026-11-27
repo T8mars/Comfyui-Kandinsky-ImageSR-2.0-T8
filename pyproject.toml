@@ -1,0 +1,19 @@
+[project]
+name = "kandinsky-imagesr-2-t8"
+version = "1.0.0"
+description = "Kandinsky ImageSR 2.0 x2/x4 image super-resolution using the official pipeline and a lossless single-file checkpoint."
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+  "kandinsky-image-sr @ git+https://github.com/kandinskylab/kandinsky-image-sr.git@6c2405796cf7576b0cffff27acd103d667b91ca8",
+]
+classifiers = ["Environment :: GPU :: NVIDIA CUDA"]
+
+[project.urls]
+Repository = "https://github.com/T8mars/Comfyui-Kandinsky-ImageSR-2.0-T8"
+Documentation = "https://github.com/T8mars/Comfyui-Kandinsky-ImageSR-2.0-T8#readme"
+"Bug Tracker" = "https://github.com/T8mars/Comfyui-Kandinsky-ImageSR-2.0-T8/issues"
+
+[tool.comfy]
+PublisherId = "t8star"
+DisplayName = "Kandinsky ImageSR 2.0 (T8star)"
