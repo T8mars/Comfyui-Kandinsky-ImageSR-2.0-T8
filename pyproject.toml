@@ -1,6 +1,6 @@
 [project]
 name = "kandinsky-imagesr-2-t8"
-version = "1.1.0"
+version = "1.1.1"
 description = "Kandinsky ImageSR 2.0 x1 restoration and x2/x4 super-resolution using the official pipeline and a lossless single-file checkpoint."
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

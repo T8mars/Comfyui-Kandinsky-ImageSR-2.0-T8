@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1
+
+- Record runtime provenance hashes from the canonical LF Git files so they match Registry archives on all platforms. No inference changes.
+
 ## 1.1.0
 
 - Add native-resolution ×1 restoration from Kandinsky Lab's new BF16 release; ×2 and ×4 remain available.

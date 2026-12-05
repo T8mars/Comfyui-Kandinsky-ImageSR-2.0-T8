@@ -8,36 +8,37 @@
   ],
   "files": {
     "__init__.py": {
-      "upstream_sha256": "c697989401d47647e42229911b18ef05654ec6e3e05e244057d347b3c0641e44",
-      "bundled_sha256": "da727af19f1f79c7fc8c583ad8aa3564964a03fa96348f8f0e3c380774b58f25"
+      "upstream_sha256": "0248be4c4a2e9f80cb52c91d801fe6f95c28dd9cad78b030a6c4dc8302e52a36",
+      "bundled_sha256": "9ad1c535713f3fe327bc2bebab51854b112c35db4c0bb360bf74e0a6213b79c9"
     },
     "attention.py": {
-      "upstream_sha256": "3fcef10225b3c2350f311b0ec91c1dd39d921b1bdce9514f310aed160a8f258f",
-      "bundled_sha256": "3fcef10225b3c2350f311b0ec91c1dd39d921b1bdce9514f310aed160a8f258f"
+      "upstream_sha256": "c76abd7268be101b5278c4af2f3539fdb801a21cae6b6e859baa7d1fd0c5a1db",
+      "bundled_sha256": "c76abd7268be101b5278c4af2f3539fdb801a21cae6b6e859baa7d1fd0c5a1db"
     },
     "baked_transformer.py": {
-      "upstream_sha256": "e451f97ce40ebb36e887e1f6d4b10a607bc69385be179581dfd6f633defef1ea",
-      "bundled_sha256": "e451f97ce40ebb36e887e1f6d4b10a607bc69385be179581dfd6f633defef1ea"
+      "upstream_sha256": "d14f6711e31c8fb289e46ac839a0936b0ba0fbdec623dd3e5e5db5adcfd3acdb",
+      "bundled_sha256": "d14f6711e31c8fb289e46ac839a0936b0ba0fbdec623dd3e5e5db5adcfd3acdb"
     },
     "image_processor.py": {
-      "upstream_sha256": "5766a11df9e1d867a07cff7b6695f85a13637524e5e9025d14de65b5693f4abe",
-      "bundled_sha256": "5766a11df9e1d867a07cff7b6695f85a13637524e5e9025d14de65b5693f4abe"
+      "upstream_sha256": "6a1ea6d61900dcb78eeb6b71ab008ae15d478193a51386d15f5492a7cd1d3308",
+      "bundled_sha256": "6a1ea6d61900dcb78eeb6b71ab008ae15d478193a51386d15f5492a7cd1d3308"
     },
     "pipeline.py": {
-      "upstream_sha256": "5eb400ab8dbb66c5d9c9afb258c62bc6edbd4aecb61174eb9a500015792eb070",
-      "bundled_sha256": "cd74b8fc5809e1c81d65b91830cd9522fe96759c7cdb1f18ef1d847e08e72d29"
+      "upstream_sha256": "43e4b2e541899614560583799019a63b7995fc79a9b32173ed20cda76e4d5961",
+      "bundled_sha256": "06a16e82bbd9b487bb7ce21e62add5001d021bdd1e9b425790e7e31c84d98afa"
     },
     "png.py": {
-      "upstream_sha256": "cc0038c6ca7b76f079cf5d8808d1e8e5b6f5021412f291bb94dcd2ecb113a418",
-      "bundled_sha256": "cc0038c6ca7b76f079cf5d8808d1e8e5b6f5021412f291bb94dcd2ecb113a418"
+      "upstream_sha256": "2c694c69a5e69f49c235bf82fe14040861d29e6e15b6d25e8355c46f2ed44c04",
+      "bundled_sha256": "2c694c69a5e69f49c235bf82fe14040861d29e6e15b6d25e8355c46f2ed44c04"
     },
     "quantization.py": {
-      "upstream_sha256": "fde0d1b513c90d5e84d482c4294502b3ec92a07409c414737f715b3f1f73b267",
-      "bundled_sha256": "0f02753ae5e33cc03f1aaca66dea401d7096f5cb1641e419fd9e5909b463e7a0"
+      "upstream_sha256": "f734708565a72bc45d731e4927f0b7d456425232cbdde9ab25e2c53c9dbfb678",
+      "bundled_sha256": "96bd660f9c6f7e21dbda2f293c402aba15bef03e927cc84a3e210630d02b32c5"
     },
     "tiling.py": {
-      "upstream_sha256": "c49fb47b5194c3d2c212bc206eb245e8eb6061f3c05a0324b4e023b2460db67e",
-      "bundled_sha256": "c49fb47b5194c3d2c212bc206eb245e8eb6061f3c05a0324b4e023b2460db67e"
+      "upstream_sha256": "e98523b79175789b692d70993fd92a501ee55a3cee887540b2e1fd31d54f3e32",
+      "bundled_sha256": "e98523b79175789b692d70993fd92a501ee55a3cee887540b2e1fd31d54f3e32"
     }
-  }
+  },
+  "sha256_bytes": "Git blob bytes (LF line endings)"
 }
