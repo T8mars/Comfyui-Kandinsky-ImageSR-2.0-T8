@@ -32,7 +32,7 @@ To avoid downloading 8 GB for the base, make a config-and-VAE-only folder from t
 hf download kandinskylab/Kandinsky-ImageSR-2.0 --revision 44f95143faaac940723baba66e82ad01e8f0cba7 --include model_index.json --include transformer/config.json --include 'vae/*' --local-dir ComfyUI/models/diffusion_models/Kandinsky-ImageSR-2.0-quant-base
 ~~~
 
-GGUF and Comfy Kitchen are standard dependencies. The speed and VRAM trade-off depend on GPU and CUDA kernels; low disk size does not mean faster execution. TorchAO FP8, CPU/MPS, multi-GPU and FlashAttention are not included in this node release.
+GGUF and Comfy Kitchen are standard dependencies. The speed and VRAM trade-off depend on GPU and CUDA kernels; low disk size does not mean faster execution. On Windows, W4A8 and optional compilation may need a compatible Triton toolchain; the tested combination is linked in [verification](verification.md#optional-compilation). TorchAO FP8, CPU/MPS, multi-GPU and FlashAttention are not included in this node release.
 
 ## Controls
 
