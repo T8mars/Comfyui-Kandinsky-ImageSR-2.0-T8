@@ -22,6 +22,10 @@ dependencies = [
 ]
 classifiers = ["Environment :: GPU :: NVIDIA CUDA"]
 
+[project.optional-dependencies]
+fp8 = ["torchao>=0.16,<0.17"]
+flash = ["flash-attn>=2.6.3"]
+
 [project.urls]
 Repository = "https://github.com/T8mars/Comfyui-Kandinsky-ImageSR-2.0-T8"
 Documentation = "https://github.com/T8mars/Comfyui-Kandinsky-ImageSR-2.0-T8#readme"

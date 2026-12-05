@@ -4,8 +4,8 @@ from pathlib import Path
 
 import torch
 
-from .packed import LEGACY_PACKED_NAME, PACKED_NAME, is_packed_checkpoint
-from .runtime import COMPILE_MODES, MEMORY_MODES, MODEL_NAME, PipelineRuntime, bundle_marker
+from .packed import LEGACY_PACKED_NAME, PACKED_NAME, is_fp8_directory, is_packed_checkpoint
+from .runtime import ATTENTION_MODES, COMPILE_MODES, MEMORY_MODES, MODEL_NAME, PipelineRuntime, bundle_marker
 
 RUNTIME = PipelineRuntime()
 NO_OVERRIDE = "none"
@@ -64,9 +64,15 @@ def quant_model_paths():
         if not subdir.is_dir():
             continue
         for file in subdir.iterdir():
-            if file.is_file() and file.suffix.lower() in (".gguf", ".safetensors"):
+            if (file.is_file() and file.suffix.lower() in (".gguf", ".safetensors")) or is_fp8_directory(file):
                 models.setdefault(file.name, file.resolve())
     return models
+
+
+def secondary_devices():
+    if torch.version.hip is not None:
+        return [NO_OVERRIDE]
+    return [NO_OVERRIDE, *(f"cuda:{index}" for index in range(torch.cuda.device_count()))]
 
 
 class KandinskyImageSR2Upscale:
@@ -87,12 +93,15 @@ class KandinskyImageSR2Upscale:
                 "memory_mode": (list(MEMORY_MODES), {"default": "low_vram", "tooltip": "Low VRAM streams DiT blocks from RAM. Full GPU keeps both models on GPU during this node's execution."}),
             },
             "optional": {
-                "transformer_weights": ([NO_OVERRIDE, *sorted(quant_model_paths())], {"default": NO_OVERRIDE, "tooltip": "Optional official GGUF/INT8/W4A8 transformer in diffusion_models/Kandinsky-ImageSR-2.0-quantized; uses the selected model's matching config and VAE."}),
-                "compile_mode": (list(COMPILE_MODES), {"default": "off", "tooltip": "Optional Inductor compilation for repeated inference. DiT compilation needs full_gpu and a compatible Triton stack."}),
+                "transformer_weights": ([NO_OVERRIDE, *sorted(quant_model_paths())], {"default": NO_OVERRIDE, "tooltip": "Official GGUF/INT8/W4A8 files or a TorchAO FP8 folder in diffusion_models/Kandinsky-ImageSR-2.0-quantized. Uses the matching base config and VAE."}),
+                "compile_mode": (list(COMPILE_MODES), {"default": "off", "tooltip": "Optional Inductor compilation. VAE autotune compiles both VAE stages. DiT compilation needs full_gpu."}),
+                "attention": (list(ATTENTION_MODES), {"default": "native", "tooltip": "native is PyTorch SDPA. flash explicitly selects FlashAttention-2."}),
+                "secondary_device": (secondary_devices(), {"default": NO_OVERRIDE, "tooltip": "Run tiles on a second CUDA GPU. Requires full_gpu and enough VRAM for one full replica on each GPU."}),
             },
         }
 
-    def upscale(self, image, model, upscale_factor, creativity, memory_mode, transformer_weights=NO_OVERRIDE, compile_mode="off"):
+    def upscale(self, image, model, upscale_factor, creativity, memory_mode, transformer_weights=NO_OVERRIDE,
+                compile_mode="off", attention="native", secondary_device=NO_OVERRIDE):
         import comfy.model_management as mm
         from comfy.utils import ProgressBar
 
@@ -112,19 +121,17 @@ class KandinskyImageSR2Upscale:
         device = torch.device(mm.get_torch_device())
         if device.type != "cuda" or torch.version.hip is not None:
             raise RuntimeError("Kandinsky ImageSR 2.0 currently requires NVIDIA CUDA with native BF16 support.")
-        with torch.cuda.device(device):
-            if not torch.cuda.is_bf16_supported(including_emulation=False):
-                raise RuntimeError("Kandinsky ImageSR 2.0 requires an NVIDIA GPU with native BF16 support.")
-            progress = ProgressBar(image.shape[0])
-            try:
-                result = RUNTIME.upscale(
-                    folder, image, device=device, factor=int(upscale_factor[1:]), creativity=creativity,
-                    memory_mode=memory_mode, before_image=mm.throw_exception_if_processing_interrupted,
-                    after_image=lambda: progress.update(1), transformer_weights=quant, compile_mode=compile_mode,
-                )
-            except torch.cuda.OutOfMemoryError as exc:
-                raise RuntimeError(
-                    "ImageSR 2.0 ran out of CUDA memory. Use low_vram, free other GPU allocations, "
-                    "or try a smaller image (the official stitching canvas grows with output size)."
-                ) from exc
+        progress = ProgressBar(image.shape[0])
+        try:
+            result = RUNTIME.upscale(
+                folder, image, device=device, factor=int(upscale_factor[1:]), creativity=creativity,
+                memory_mode=memory_mode, before_image=mm.throw_exception_if_processing_interrupted,
+                after_image=lambda: progress.update(1), transformer_weights=quant, compile_mode=compile_mode,
+                attention=attention, secondary_device=None if secondary_device == NO_OVERRIDE else secondary_device,
+            )
+        except torch.cuda.OutOfMemoryError as exc:
+            raise RuntimeError(
+                "ImageSR 2.0 ran out of CUDA memory. Turn off the second GPU and use low_vram, "
+                "free other GPU allocations, or try a smaller image (the stitching canvas grows with output size)."
+            ) from exc
         return (result,)

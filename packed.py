@@ -61,16 +61,81 @@ def make_pipeline(pipeline_config, transformer, vae, pipeline_cls):
     return pipeline_cls(transformer=transformer, vae=vae, **options)
 
 
+def _fp8_config(path):
+    config = json.loads((path / "config.json").read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or config.get("_class_name") != "KandinskyImageSRBakedTransformer3DModel":
+        raise ValueError("Expected a TorchAO ImageSR transformer config.json.")
+    quant = config.get("quantization_config")
+    recipe = quant.get("quant_type") if isinstance(quant, dict) and quant.get("quant_method") == "torchao" else None
+    recipe = recipe.get("default") if isinstance(recipe, dict) else None
+    if not isinstance(recipe, dict) or recipe.get("_type") != "Float8DynamicActivationFloat8WeightConfig":
+        raise ValueError("Expected the official TorchAO dynamic activation/weight FP8 export.")
+    return config
+
+
+def is_fp8_directory(path):
+    try:
+        if not path.is_dir():
+            return False
+        _fp8_config(path)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _load_fp8_transformer(config, path, device):
+    import torch
+
+    from ._upstream import KandinskyImageSRBakedTransformer3DModel
+    from ._upstream.quantization import gguf_config
+
+    config_override = _fp8_config(path)
+    comparable = {name: config_override.get(name) for name in config if not name.startswith("_")}
+    if gguf_config(config) != gguf_config(comparable):
+        raise ValueError("TorchAO FP8 transformer config does not match the base ImageSR model.")
+    canonical = "diffusion_pytorch_model.safetensors"
+    index = path / f"{canonical}.index.json"
+    if index.is_file():
+        payload = json.loads(index.read_text(encoding="utf-8"))
+        mapping = payload.get("weight_map") if isinstance(payload, dict) else None
+        if not isinstance(mapping, dict) or not mapping or not all(
+            isinstance(name, str) and name.endswith(".safetensors") and not any(c in name for c in "/\\:")
+            for name in mapping.values()
+        ):
+            raise ValueError("Invalid TorchAO FP8 safetensors shard index.")
+        files = set(mapping.values())
+    else:
+        files = {canonical}
+    if not all((path / f).is_file() and (path / f).stat().st_size > 0 for f in files):
+        raise ValueError("TorchAO FP8 directory has missing or empty safetensors weights.")
+    if device is None or device.type != "cuda" or torch.cuda.get_device_capability(device) < (8, 9):
+        raise ValueError("TorchAO FP8 ImageSR requires NVIDIA CUDA compute capability 8.9 or newer.")
+    try:
+        import torchao  # noqa: F401 -- Ensure optional dispatch registrations are installed.
+    except ImportError as exc:
+        raise RuntimeError('Install "torchao>=0.16,<0.17" with the same Python as ComfyUI for TorchAO FP8.') from exc
+    # The upstream serialized FP8 tensor subclass needs normal dispatch during reload.
+    # Avoid pickle or external Hub content; the base supplies only the matching VAE/config.
+    with torch.inference_mode(False), torch.no_grad(), torch.cuda.device(device):
+        out = KandinskyImageSRBakedTransformer3DModel.from_pretrained(
+            path, dtype=torch.bfloat16, device_map={"": str(device)}, local_files_only=True, use_safetensors=True,
+        )
+        return out.to(device="cpu").requires_grad_(False).eval()
+
+
 def load_quant_transformer(config, path, execution_device):
     import torch
     from ._upstream.quantization import _load_convrot_transformer, _load_gguf_transformer
 
     cpu = torch.device("cpu")
+    if path.is_dir():
+        device = torch.device(execution_device) if execution_device is not None else None
+        return _load_fp8_transformer(config, path, device)
     if path.suffix.lower() == ".gguf":
         return _load_gguf_transformer(config, path, cpu)
     if path.suffix.lower() == ".safetensors":
         return _load_convrot_transformer(config, path, cpu, execution_device=execution_device)
-    raise ValueError("Choose an official ImageSR GGUF or ConvRot .safetensors file.")
+    raise ValueError("Choose an official ImageSR GGUF/ConvRot file or a TorchAO FP8 transformer folder.")
 
 
 def _load_component(file, keys, name, cls, config, dtype):

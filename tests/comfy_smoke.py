@@ -51,10 +51,12 @@ def main():
     parser.add_argument("--comfy-root", required=True, type=Path)
     parser.add_argument("--bundle", type=Path, help="Use a complete local HF bundle or single checkpoint instead of the test fixture.")
     parser.add_argument("--official-extension", type=Path, help="Also load an extracted Kandinsky Lab Registry package.")
-    parser.add_argument("--quant", type=Path, help="Test a local official GGUF or ConvRot override.")
+    parser.add_argument("--quant", type=Path, help="Official GGUF/ConvRot file or TorchAO FP8 directory.")
     parser.add_argument("--factor", type=int, choices=(1, 2, 4), action="append", help="Test only these factors (repeatable).")
     parser.add_argument("--memory-mode", choices=runtime.MEMORY_MODES, default="low_vram")
     parser.add_argument("--compile-mode", choices=runtime.COMPILE_MODES, default="off")
+    parser.add_argument("--attention", choices=runtime.ATTENTION_MODES, default="native")
+    parser.add_argument("--secondary-device", default="none")
     parser.add_argument("--input", type=Path, help="Use a specific RGB test image.")
     parser.add_argument("--outputs", type=Path, help="Copy the exact input and saved ComfyUI PNGs to a new directory.")
     parser.add_argument("--log", type=Path, default=Path("comfy-smoke.log"))
@@ -85,10 +87,20 @@ def main():
         if args.quant:
             quant_dir = base / "models" / "diffusion_models" / "Kandinsky-ImageSR-2.0-quantized"
             quant_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                os.link(args.quant.resolve(), quant_dir / args.quant.name)
-            except OSError:
-                shutil.copyfile(args.quant.resolve(), quant_dir / args.quant.name)
+            dest = quant_dir / args.quant.name
+            if args.quant.is_dir():
+                def link_or_copy(src, dst):
+                    try:
+                        os.link(src, dst)
+                    except OSError:
+                        return shutil.copy2(src, dst)
+                    return dst
+                shutil.copytree(args.quant, dest, copy_function=link_or_copy)
+            else:
+                try:
+                    os.link(args.quant.resolve(), dest)
+                except OSError:
+                    shutil.copyfile(args.quant.resolve(), dest)
         factors = args.factor or runtime.model_factors(bundle)
         (base / "input").mkdir()
         if args.input:
@@ -150,6 +162,7 @@ def main():
                             "image": ["1", 0], "model": bundle.name,
                             "upscale_factor": f"x{factor}", "creativity": 4, "memory_mode": args.memory_mode,
                             "transformer_weights": args.quant.name if args.quant else "none", "compile_mode": args.compile_mode,
+                            "attention": args.attention, "secondary_device": args.secondary_device,
                         }},
                         "3": {"class_type": save["type"], "inputs": {"images": ["2", 0], "filename_prefix": f"imagesr_x{factor}"}},
                     }
