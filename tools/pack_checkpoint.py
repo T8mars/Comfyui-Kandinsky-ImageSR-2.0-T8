@@ -11,7 +11,8 @@ from safetensors import safe_open
 
 from merge_transformer import CHUNK, INDEX, WEIGHTS, load_header
 
-FORMAT = "kandinsky-image-sr-2.0-single-v1"
+LEGACY_FORMAT = "kandinsky-image-sr-2.0-single-v1"
+FORMAT = "kandinsky-image-sr-2.0-single-v2"
 
 
 def read_config(path, expected_class):
@@ -59,10 +60,12 @@ def pack(source, destination, revision=None):
         raise ValueError("Choose a new output file outside the source bundle.")
     if destination.suffix != ".safetensors" or not destination.parent.is_dir():
         raise ValueError("Specify a new .safetensors file in an existing output directory.")
+    pipeline_config = read_config(source / "model_index.json", "KandinskyImageSRPipeline")
+    factors = json.loads(pipeline_config).get("upscale_factors", (2, 4))
     meta = {
         "format": "pt",
-        "imagesr_format": FORMAT,
-        "pipeline_config": read_config(source / "model_index.json", "KandinskyImageSRPipeline"),
+        "imagesr_format": FORMAT if 1 in factors else LEGACY_FORMAT,
+        "pipeline_config": pipeline_config,
         "transformer_config": read_config(source / "transformer" / "config.json", "KandinskyImageSRBakedTransformer3DModel"),
         "vae_config": read_config(source / "vae" / "config.json", "AutoencoderKL"),
     }

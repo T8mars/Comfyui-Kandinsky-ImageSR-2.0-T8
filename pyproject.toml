@@ -1,11 +1,24 @@
 [project]
 name = "kandinsky-imagesr-2-t8"
-version = "1.0.0"
-description = "Kandinsky ImageSR 2.0 x2/x4 image super-resolution using the official pipeline and a lossless single-file checkpoint."
+version = "1.1.0"
+description = "Kandinsky ImageSR 2.0 x1 restoration and x2/x4 super-resolution using the official pipeline and a lossless single-file checkpoint."
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
-  "kandinsky-image-sr @ git+https://github.com/kandinskylab/kandinsky-image-sr.git@6c2405796cf7576b0cffff27acd103d667b91ca8",
+  "accelerate>=0.31.0",
+  "diffusers>=0.41.0",
+  "huggingface-hub>=1.32,<2",
+  "numpy>=1.26",
+  "Pillow>=10.0",
+  "safetensors>=0.8",
+  "torch>=2.6",
+  "transformers>=5.20,<6",
+  "click>=8.1",
+  "loguru>=0.7",
+  "omegaconf>=2.3",
+  "pydantic>=2.0",
+  "gguf>=0.19,<1",
+  "comfy-kitchen>=0.2.42,<1",
 ]
 classifiers = ["Environment :: GPU :: NVIDIA CUDA"]
 

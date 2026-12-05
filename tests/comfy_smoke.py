@@ -19,10 +19,10 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageOps
 
-from test_adapter import ROOT, pack_checkpoint, tiny_baked_bundle
+from test_adapter import ROOT, pack_checkpoint, packed_format, runtime, tiny_baked_bundle
 
 MODEL = "Kandinsky-ImageSR-2.0"
-PACKED = f"{MODEL}-single.safetensors"
+PACKED = packed_format.PACKED_NAME
 NODE = "KandinskyImageSR2Upscale"
 SIZES = ((11, 9), (67, 53))
 
@@ -50,6 +50,11 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--comfy-root", required=True, type=Path)
     parser.add_argument("--bundle", type=Path, help="Use a complete local HF bundle or single checkpoint instead of the test fixture.")
+    parser.add_argument("--official-extension", type=Path, help="Also load an extracted Kandinsky Lab Registry package.")
+    parser.add_argument("--quant", type=Path, help="Test a local official GGUF or ConvRot override.")
+    parser.add_argument("--factor", type=int, choices=(1, 2, 4), action="append", help="Test only these factors (repeatable).")
+    parser.add_argument("--memory-mode", choices=runtime.MEMORY_MODES, default="low_vram")
+    parser.add_argument("--compile-mode", choices=runtime.COMPILE_MODES, default="off")
     parser.add_argument("--input", type=Path, help="Use a specific RGB test image.")
     parser.add_argument("--outputs", type=Path, help="Copy the exact input and saved ComfyUI PNGs to a new directory.")
     parser.add_argument("--log", type=Path, default=Path("comfy-smoke.log"))
@@ -62,6 +67,9 @@ def main():
         for filename in ("__init__.py", "nodes.py", "runtime.py", "packed.py"):
             shutil.copyfile(ROOT / filename, plugin / filename)
         shutil.copytree(ROOT / "example_workflows", plugin / "example_workflows")
+        shutil.copytree(ROOT / "_upstream", plugin / "_upstream", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if args.official_extension:
+            shutil.copytree(args.official_extension, base / "custom_nodes" / "kandinsky-imagesr")
         if args.bundle:
             bundle = args.bundle.resolve()
             config = base / "extra_model_paths.yaml"
@@ -74,6 +82,14 @@ def main():
             tiny_baked_bundle(sharded, shard_transformer=True)
             pack_checkpoint(sharded, bundle)
 
+        if args.quant:
+            quant_dir = base / "models" / "diffusion_models" / "Kandinsky-ImageSR-2.0-quantized"
+            quant_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(args.quant.resolve(), quant_dir / args.quant.name)
+            except OSError:
+                shutil.copyfile(args.quant.resolve(), quant_dir / args.quant.name)
+        factors = args.factor or runtime.model_factors(bundle)
         (base / "input").mkdir()
         if args.input:
             with Image.open(args.input) as opened:
@@ -109,27 +125,36 @@ def main():
                 schema = wait_until(lambda: request_json(endpoint, f"/object_info/{NODE}"), server, 90)[NODE]
                 assert bundle.name in schema["input"]["required"]["model"][0]
                 assert schema["output"] == ["IMAGE"]
+                if args.official_extension:
+                    native = request_json(endpoint, "/object_info/KandinskyImageSRUpscale")
+                    assert "KandinskyImageSRUpscale" in native
+                    print("Official and T8star nodes registered together", flush=True)
                 print(f"Registered {NODE}; discovered {bundle.name}", flush=True)
 
-                graph_model = PACKED if bundle.is_file() else MODEL
-                graph_name = f"{MODEL}-single.json" if bundle.is_file() else f"{MODEL}.json"
+                if bundle.is_file() and 1 in factors:
+                    graph_name, graph_model, graph_scale = f"{MODEL}-restore-x1.json", PACKED, "x1"
+                elif bundle.is_file():
+                    graph_name, graph_model, graph_scale = f"{MODEL}-single.json", packed_format.LEGACY_PACKED_NAME, "x4"
+                else:
+                    graph_name, graph_model, graph_scale = f"{MODEL}.json", MODEL, "x4"
                 workflow = json.loads((plugin / "example_workflows" / graph_name).read_text(encoding="utf-8"))
                 load, sr, save = workflow["nodes"]
                 assert [load["type"], sr["type"], save["type"]] == ["LoadImage", NODE, "SaveImage"]
                 assert workflow["links"] == [[1, 1, 0, 2, 0, "IMAGE"], [2, 2, 0, 3, 0, "IMAGE"]]
-                assert sr["widgets_values"] == [graph_model, "x4", 4, "low_vram"]
+                assert sr["widgets_values"][:4] == [graph_model, graph_scale, 4, "low_vram"]
 
-                for factor in (4, 2):
+                for factor in factors:
                     prompt = {
                         "1": {"class_type": load["type"], "inputs": {"image": "input.png"}},
                         "2": {"class_type": sr["type"], "inputs": {
                             "image": ["1", 0], "model": bundle.name,
-                            "upscale_factor": f"x{factor}", "creativity": 4, "memory_mode": "low_vram",
+                            "upscale_factor": f"x{factor}", "creativity": 4, "memory_mode": args.memory_mode,
+                            "transformer_weights": args.quant.name if args.quant else "none", "compile_mode": args.compile_mode,
                         }},
                         "3": {"class_type": save["type"], "inputs": {"images": ["2", 0], "filename_prefix": f"imagesr_x{factor}"}},
                     }
                     job = request_json(endpoint, "/prompt", {"prompt": prompt})["prompt_id"]
-                    result = wait_until(lambda: request_json(endpoint, f"/history/{job}").get(job), server, 300)
+                    result = wait_until(lambda: request_json(endpoint, f"/history/{job}").get(job), server, 420)
                     if result["status"]["status_str"] != "success":
                         raise RuntimeError(result["status"])
                     saved = result["outputs"]["3"]["images"][0]

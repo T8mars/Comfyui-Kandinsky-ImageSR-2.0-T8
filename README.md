@@ -2,21 +2,19 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A ComfyUI node for **×2 and ×4 image super-resolution** using the [official Kandinsky ImageSR 2.0 pipeline](https://github.com/kandinskylab/kandinsky-image-sr). One lossless checkpoint contains the original DiT, FLUX VAE, and inference configuration. No separate VAE or text encoder is needed.
+Restore images at their original resolution (**×1**) or upscale them (**×2 / ×4**) with [Kandinsky Lab's pipeline](https://github.com/kandinskylab/kandinsky-image-sr). The new lossless BF16 checkpoint contains the DiT, FLUX VAE and configuration. The original ×2/×4 checkpoint and workflows remain supported.
 
 ## Install and run
 
-1. In **ComfyUI Manager**, search for `kandinsky-imagesr-2-t8` (publisher `t8star`), install, and restart. To install manually, clone into `ComfyUI/custom_nodes/` and run `python -m pip install -r requirements.txt` from the node directory using ComfyUI's Python. Git is needed for the pinned upstream dependency.
-2. Download [Kandinsky-ImageSR-2.0-single.safetensors (10.42 GB)](https://huggingface.co/t8star/Kandinsky-ImageSR-2.0-Comfy/resolve/main/Kandinsky-ImageSR-2.0-single.safetensors) into `ComfyUI/models/diffusion_models/`.
-3. Open the [example workflow](example_workflows/Kandinsky-ImageSR-2.0-single.json), choose an input image, and run **Kandinsky ImageSR 2.0 Upscale**. Don't connect the file to the generic `Load Checkpoint` node.
+1. Install `kandinsky-imagesr-2-t8` (publisher `t8star`) from [Comfy Registry](https://registry.comfy.org/nodes/kandinsky-imagesr-2-t8) once the version is active in Manager. For manual installation, clone into `ComfyUI/custom_nodes/` and run `python -m pip install -r requirements.txt` using ComfyUI's Python. The pinned upstream runtime ships with this node; there is no Git URL in the dependency manifest.
+2. Download the [BF16 ×1/×2/×4 single file](https://huggingface.co/t8star/Kandinsky-ImageSR-2.0-Comfy/resolve/main/Kandinsky-ImageSR-2.0-BF16-x1x2x4-single.safetensors) into `ComfyUI/models/diffusion_models/`.
+3. Restart ComfyUI, open the [×1 restoration workflow](example_workflows/Kandinsky-ImageSR-2.0-restore-x1.json), and choose an image. Use **Kandinsky ImageSR 2.0 Upscale**, not the generic Load Checkpoint node.
 
-Requires Python ≥ 3.10, CUDA PyTorch ≥ 2.6, and an NVIDIA GPU with native BF16. The default `low_vram` mode offloads DiT blocks. `creativity` ranges from 0–8 (default 4). For the original sharded model and advanced usage, see the [usage guide](docs/usage.md).
+The default creativity level is 4; at ×1 this is `t=0.05` on the new model. Requires Python ≥ 3.10, CUDA PyTorch ≥ 2.6 and native NVIDIA BF16. [Usage, optional GGUF / ConvRot and compilation](docs/usage.md) · [Verification](docs/verification.md).
 
-## Verification and licenses
+## Licenses
 
-Tested with full weights on an RTX 4060 Ti 16 GB: **×2 and ×4 outputs matched the official sharded release pixel for pixel**. [Verification](docs/verification.md) · [Hugging Face model card](https://huggingface.co/t8star/Kandinsky-ImageSR-2.0-Comfy).
-
-This independent node is [MIT-licensed](LICENSE). Kandinsky Lab's DiT is MIT; the bundled FLUX.1-schnell VAE is Apache-2.0.
+Independent [MIT](LICENSE) adaptation. [Bundled runtime and provenance](_upstream/SOURCE.json) · [Model card and component licenses](https://huggingface.co/t8star/Kandinsky-ImageSR-2.0-Comfy).
 
 ## T8star links
 

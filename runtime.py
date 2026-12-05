@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from threading import Lock
+from importlib.util import find_spec
 
 import torch
 
-from .packed import load_packed_checkpoint
+from .packed import load_packed_checkpoint, load_quant_transformer, make_pipeline, read_pipeline_config
 
 MODEL_NAME = "Kandinsky-ImageSR-2.0"
 MEMORY_MODES = ("low_vram", "full_gpu")
+COMPILE_MODES = ("off", "vae_decoder", "dit_and_vae_decoder")
 INDEX = "diffusion_pytorch_model.safetensors.index.json"
 WEIGHTS = "diffusion_pytorch_model.safetensors"
 COMPONENTS = {
@@ -28,7 +30,7 @@ def bundle_marker(folder):
     return json.loads((folder / "model_index.json").read_text(encoding="utf-8"))
 
 
-def validate_bundle(folder):
+def validate_bundle(folder, *, require_transformer=True):
     """Check metadata and shards before handing the local package to Diffusers."""
     try:
         metadata = bundle_marker(folder)
@@ -40,6 +42,8 @@ def validate_bundle(folder):
             component = folder / name
             if not _has_weights(component / "config.json"):
                 raise ValueError(f"missing {name}/config.json")
+            if name == "transformer" and not require_transformer:
+                continue
             shard_index = component / INDEX
             if shard_index.is_file():
                 shard_config = json.loads(shard_index.read_text(encoding="utf-8"))
@@ -63,22 +67,55 @@ def validate_bundle(folder):
         raise ValueError(f"Incomplete or incompatible official ImageSR 2.0 bundle at {folder}: {exc}") from exc
 
 
-def load_official_pipeline(folder):
+def load_official_pipeline(folder, *, transformer_weights=None, execution_device=None):
     try:
-        from kandinsky_image_sr import KandinskyImageSRPipeline
+        from diffusers import AutoencoderKL
+        from ._upstream import KandinskyImageSRPipeline, KandinskyImageSRBakedTransformer3DModel
     except ImportError as exc:
         raise RuntimeError(
-            "Kandinsky ImageSR 2.0 dependencies are missing or incompatible. "
-            "Install this node's requirements.txt with ComfyUI's Python (see README)."
+            "ImageSR 2.0 dependencies are missing or incompatible. "
+            "Install the node's requirements.txt with ComfyUI's Python and restart."
         ) from exc
     if folder.is_file():
-        return load_packed_checkpoint(folder, KandinskyImageSRPipeline)
-    pipe = KandinskyImageSRPipeline.from_pretrained(
-        str(folder), dtype=torch.bfloat16, local_files_only=True, use_safetensors=True
-    )
-    pipe.transformer.eval()
-    pipe.vae.eval()
-    return pipe
+        return load_packed_checkpoint(
+            folder, KandinskyImageSRPipeline, transformer_weights=transformer_weights,
+            execution_device=execution_device,
+        )
+    validate_bundle(folder, require_transformer=transformer_weights is None)
+    config = bundle_marker(folder)
+    settings = dict(dtype=torch.bfloat16, local_files_only=True, use_safetensors=True)
+    # Load trusted local classes explicitly: model_index.json's global package name is not
+    # imported, so installing the official extension alongside ours cannot select its runtime.
+    if transformer_weights is None:
+        transformer = KandinskyImageSRBakedTransformer3DModel.from_pretrained(str(folder / "transformer"), **settings)
+    else:
+        transformer_config = json.loads((folder / "transformer" / "config.json").read_text(encoding="utf-8"))
+        transformer = load_quant_transformer(transformer_config, transformer_weights, execution_device)
+    vae = AutoencoderKL.from_pretrained(str(folder / "vae"), **settings)
+    return make_pipeline(config, transformer.requires_grad_(False).eval(), vae.requires_grad_(False).eval(), KandinskyImageSRPipeline)
+
+
+def model_factors(folder):
+    config = read_pipeline_config(folder) if folder.is_file() else bundle_marker(folder)
+    return tuple(config.get("upscale_factors", (2, 4)))
+
+
+def _validate_factor(factor, factors):
+    if factor not in factors:
+        available = ", ".join(f"x{x}" for x in factors)
+        raise ValueError(f"This model only supports {available}. For x1 choose the newer x1/x2/x4 checkpoint.")
+
+
+def _setup_compile(pipe, mode, memory_mode):
+    if mode == "off":
+        return
+    if mode == "dit_and_vae_decoder" and memory_mode != "full_gpu":
+        raise ValueError("DiT compilation needs full_gpu; use vae_decoder or off with group offload.")
+    if find_spec("triton") is None:
+        raise RuntimeError("Compilation needs a working Triton/Inductor installation; select off to use eager inference.")
+    pipe.compile_vae_decoder()
+    if mode == "dit_and_vae_decoder":
+        pipe.compile_transformer_blocks()
 
 
 class PipelineRuntime:
@@ -89,14 +126,15 @@ class PipelineRuntime:
         self._key = None
         self._pipe = None
 
-    def upscale(self, folder, image, *, device, factor, creativity, memory_mode, before_image, after_image):
-        key = (folder, device, memory_mode)
+    def upscale(self, folder, image, *, device, factor, creativity, memory_mode, before_image, after_image,
+                transformer_weights=None, compile_mode="off"):
+        key = (folder, device, memory_mode, transformer_weights, compile_mode)
         with self._lock:
             if self._key != key:
                 self._pipe = self._key = None
-                if not folder.is_file():
-                    validate_bundle(folder)
-                pipe = load_official_pipeline(folder)
+                _validate_factor(factor, model_factors(folder))
+                pipe = load_official_pipeline(folder, transformer_weights=transformer_weights, execution_device=device)
+                _setup_compile(pipe, compile_mode, memory_mode)
                 if memory_mode == "low_vram":
                     # Keep VAE encode/decode on the execution device for the whole request.
                     # Only offload DiT blocks; the official call order is VAE -> DiT -> VAE.
@@ -109,6 +147,7 @@ class PipelineRuntime:
                 self._pipe, self._key = pipe, key
 
             pipe = self._pipe
+            _validate_factor(factor, pipe.upscale_factors)
             active = pipe.vae if memory_mode == "low_vram" else pipe
             try:
                 active.to(device)

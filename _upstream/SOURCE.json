@@ -1,0 +1,43 @@
+{
+  "repository": "https://github.com/kandinskylab/kandinsky-image-sr",
+  "commit": "908daa1a26cf942b1ecb06a0b02cab5776e39bb6",
+  "version": "1.1.3",
+  "changes": [
+    "Use local imports and no global Diffusers library alias; load known-local components explicitly.",
+    "Allow the upstream GGUF/ConvRot transformer loaders to consume an embedded config and keep CUDA compatibility selection when staging on CPU."
+  ],
+  "files": {
+    "__init__.py": {
+      "upstream_sha256": "c697989401d47647e42229911b18ef05654ec6e3e05e244057d347b3c0641e44",
+      "bundled_sha256": "da727af19f1f79c7fc8c583ad8aa3564964a03fa96348f8f0e3c380774b58f25"
+    },
+    "attention.py": {
+      "upstream_sha256": "3fcef10225b3c2350f311b0ec91c1dd39d921b1bdce9514f310aed160a8f258f",
+      "bundled_sha256": "3fcef10225b3c2350f311b0ec91c1dd39d921b1bdce9514f310aed160a8f258f"
+    },
+    "baked_transformer.py": {
+      "upstream_sha256": "e451f97ce40ebb36e887e1f6d4b10a607bc69385be179581dfd6f633defef1ea",
+      "bundled_sha256": "e451f97ce40ebb36e887e1f6d4b10a607bc69385be179581dfd6f633defef1ea"
+    },
+    "image_processor.py": {
+      "upstream_sha256": "5766a11df9e1d867a07cff7b6695f85a13637524e5e9025d14de65b5693f4abe",
+      "bundled_sha256": "5766a11df9e1d867a07cff7b6695f85a13637524e5e9025d14de65b5693f4abe"
+    },
+    "pipeline.py": {
+      "upstream_sha256": "5eb400ab8dbb66c5d9c9afb258c62bc6edbd4aecb61174eb9a500015792eb070",
+      "bundled_sha256": "cd74b8fc5809e1c81d65b91830cd9522fe96759c7cdb1f18ef1d847e08e72d29"
+    },
+    "png.py": {
+      "upstream_sha256": "cc0038c6ca7b76f079cf5d8808d1e8e5b6f5021412f291bb94dcd2ecb113a418",
+      "bundled_sha256": "cc0038c6ca7b76f079cf5d8808d1e8e5b6f5021412f291bb94dcd2ecb113a418"
+    },
+    "quantization.py": {
+      "upstream_sha256": "fde0d1b513c90d5e84d482c4294502b3ec92a07409c414737f715b3f1f73b267",
+      "bundled_sha256": "0f02753ae5e33cc03f1aaca66dea401d7096f5cb1641e419fd9e5909b463e7a0"
+    },
+    "tiling.py": {
+      "upstream_sha256": "c49fb47b5194c3d2c212bc206eb245e8eb6061f3c05a0324b4e023b2460db67e",
+      "bundled_sha256": "c49fb47b5194c3d2c212bc206eb245e8eb6061f3c05a0324b4e023b2460db67e"
+    }
+  }
+}

@@ -4,10 +4,12 @@ from pathlib import Path
 
 import torch
 
-from .packed import PACKED_NAME, is_packed_checkpoint
-from .runtime import MEMORY_MODES, MODEL_NAME, PipelineRuntime, bundle_marker
+from .packed import LEGACY_PACKED_NAME, PACKED_NAME, is_packed_checkpoint
+from .runtime import COMPILE_MODES, MEMORY_MODES, MODEL_NAME, PipelineRuntime, bundle_marker
 
 RUNTIME = PipelineRuntime()
+NO_OVERRIDE = "none"
+QUANT_DIR = "Kandinsky-ImageSR-2.0-quantized"
 
 
 def model_roots():
@@ -32,7 +34,7 @@ def model_names():
                 continue
             if isinstance(metadata, dict) and metadata.get("_class_name") == "KandinskyImageSRPipeline":
                 names.add(folder.name)
-    priority = [name for name in (PACKED_NAME, MODEL_NAME) if name in names]
+    priority = [name for name in (PACKED_NAME, LEGACY_PACKED_NAME, MODEL_NAME) if name in names]
     return [*priority, *sorted(names - set(priority))]
 
 
@@ -55,9 +57,21 @@ def resolve_bundle(name):
     )
 
 
+def quant_model_paths():
+    models = {}
+    for root in model_roots():
+        subdir = root / QUANT_DIR
+        if not subdir.is_dir():
+            continue
+        for file in subdir.iterdir():
+            if file.is_file() and file.suffix.lower() in (".gguf", ".safetensors"):
+                models.setdefault(file.name, file.resolve())
+    return models
+
+
 class KandinskyImageSR2Upscale:
     CATEGORY = "image/upscaling"
-    DESCRIPTION = "Upscale with Kandinsky Lab's official ImageSR 2.0 Diffusers pipeline."
+    DESCRIPTION = "Enhance at native resolution or upscale with the official Kandinsky ImageSR 2.0 pipeline."
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("image",)
     FUNCTION = "upscale"
@@ -68,13 +82,17 @@ class KandinskyImageSR2Upscale:
             "required": {
                 "image": ("IMAGE",),
                 "model": (model_names(), {"tooltip": "An original Diffusers bundle or ImageSR single-file checkpoint under diffusion_models."}),
-                "upscale_factor": (["x4", "x2"], {"default": "x4"}),
+                "upscale_factor": (["x4", "x2", "x1"], {"default": "x4"}),
                 "creativity": ("INT", {"default": 4, "min": 0, "max": 8, "tooltip": "Official calibration; 4 is the model default."}),
                 "memory_mode": (list(MEMORY_MODES), {"default": "low_vram", "tooltip": "Low VRAM streams DiT blocks from RAM. Full GPU keeps both models on GPU during this node's execution."}),
-            }
+            },
+            "optional": {
+                "transformer_weights": ([NO_OVERRIDE, *sorted(quant_model_paths())], {"default": NO_OVERRIDE, "tooltip": "Optional official GGUF/INT8/W4A8 transformer in diffusion_models/Kandinsky-ImageSR-2.0-quantized; uses the selected model's matching config and VAE."}),
+                "compile_mode": (list(COMPILE_MODES), {"default": "off", "tooltip": "Optional Inductor compilation for repeated inference. DiT compilation needs full_gpu and a compatible Triton stack."}),
+            },
         }
 
-    def upscale(self, image, model, upscale_factor, creativity, memory_mode):
+    def upscale(self, image, model, upscale_factor, creativity, memory_mode, transformer_weights=NO_OVERRIDE, compile_mode="off"):
         import comfy.model_management as mm
         from comfy.utils import ProgressBar
 
@@ -82,12 +100,15 @@ class KandinskyImageSR2Upscale:
             raise ValueError("Expected a non-empty ComfyUI IMAGE batch [B,H,W,3].")
         if not image.is_floating_point():
             raise ValueError("ComfyUI IMAGE must contain RGB floating-point pixels in [0, 1].")
-        if upscale_factor not in ("x2", "x4") or memory_mode not in MEMORY_MODES:
+        if upscale_factor not in ("x1", "x2", "x4") or memory_mode not in MEMORY_MODES or compile_mode not in COMPILE_MODES:
             raise ValueError("Invalid ImageSR upscale factor or memory mode.")
         if type(creativity) is not int or not 0 <= creativity <= 8:
             raise ValueError("ImageSR creativity must be an integer from 0 to 8.")
 
         folder = resolve_bundle(model)
+        quant = None if transformer_weights == NO_OVERRIDE else quant_model_paths().get(transformer_weights)
+        if transformer_weights != NO_OVERRIDE and quant is None:
+            raise FileNotFoundError(f"Put the official quantized transformer in diffusion_models/{QUANT_DIR}.")
         device = torch.device(mm.get_torch_device())
         if device.type != "cuda" or torch.version.hip is not None:
             raise RuntimeError("Kandinsky ImageSR 2.0 currently requires NVIDIA CUDA with native BF16 support.")
@@ -99,7 +120,7 @@ class KandinskyImageSR2Upscale:
                 result = RUNTIME.upscale(
                     folder, image, device=device, factor=int(upscale_factor[1:]), creativity=creativity,
                     memory_mode=memory_mode, before_image=mm.throw_exception_if_processing_interrupted,
-                    after_image=lambda: progress.update(1),
+                    after_image=lambda: progress.update(1), transformer_weights=quant, compile_mode=compile_mode,
                 )
             except torch.cuda.OutOfMemoryError as exc:
                 raise RuntimeError(

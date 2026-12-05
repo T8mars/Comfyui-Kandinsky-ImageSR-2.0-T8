@@ -20,7 +20,7 @@ SPEC = importlib.util.spec_from_file_location(
 plugin = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = plugin
 SPEC.loader.exec_module(plugin)
-from imagesr_test_plugin import nodes, runtime
+from imagesr_test_plugin import nodes, packed as packed_format, runtime
 
 MERGER_SPEC = importlib.util.spec_from_file_location("imagesr_merge_tool", ROOT / "tools" / "merge_transformer.py")
 merger = importlib.util.module_from_spec(MERGER_SPEC)
@@ -49,27 +49,35 @@ def fake_bundle(folder):
         (component / runtime.WEIGHTS).write_bytes(b"test")
 
 
-def tiny_baked_bundle(folder, *, shard_transformer=False):
+def tiny_baked_bundle(folder, *, shard_transformer=False, legacy=False):
     """Use the upstream pipeline and classes with small, randomly initialized weights."""
     from diffusers import AutoencoderKL
-    from kandinsky_image_sr import KandinskyImageSRBakedTransformer3DModel, KandinskyImageSRPipeline
-    from kandinsky_image_sr.pipeline import CREATIVITY_TIMESTEPS
+    from imagesr_test_plugin._upstream import KandinskyImageSRBakedTransformer3DModel, KandinskyImageSRPipeline
+    from imagesr_test_plugin._upstream.pipeline import CREATIVITY_TIMESTEPS
 
     torch.manual_seed(1)
+    factors = (2, 4) if legacy else (1, 2, 4)
     transformer = KandinskyImageSRBakedTransformer3DModel(
         in_visual_dim=2, out_visual_dim=2, time_dim=8, patch_size=(1, 1, 1), model_dim=12,
         ff_dim=24, num_visual_blocks=2, axes_dims=(2, 2, 2), baked_latent_size=2,
-        baked_timesteps=[*CREATIVITY_TIMESTEPS[2], *CREATIVITY_TIMESTEPS[4]],
+        baked_timesteps=sorted({t for f in factors for t in CREATIVITY_TIMESTEPS[f]}),
+        baked_visual_modulation=not legacy,
     )
     transformer.time_embed_table.normal_(std=0.01)
     for block in transformer.visual_transformer_blocks:
         block.xattn_bias_table.normal_(std=0.01)
+        if block.visual_modulation_table is not None:
+            block.visual_modulation_table.normal_(std=0.01)
     vae = AutoencoderKL(
         in_channels=3, out_channels=3, down_block_types=("DownEncoderBlock2D",) * 4,
         up_block_types=("UpDecoderBlock2D",) * 4, block_out_channels=(8,) * 4,
         layers_per_block=1, latent_channels=2, norm_num_groups=4, sample_size=16, scaling_factor=1.0,
     )
-    KandinskyImageSRPipeline(transformer, vae, tile_size=16).save_pretrained(folder, safe_serialization=True)
+    KandinskyImageSRPipeline(transformer, vae, tile_size=16, upscale_factors=factors).save_pretrained(folder, safe_serialization=True)
+    config = folder / "model_index.json"
+    info = json.loads(config.read_text(encoding="utf-8"))
+    info.update(runtime.COMPONENTS)  # Match the canonical names in the public bundle, not the test module namespace.
+    config.write_text(json.dumps(info), encoding="utf-8")
     if shard_transformer:
         component = folder / "transformer"
         transformer.save_pretrained(component, safe_serialization=True, max_shard_size="2KB")
@@ -84,7 +92,7 @@ class AdapterTests(unittest.TestCase):
             schema = cls.INPUT_TYPES()["required"]
         self.assertEqual(cls.RETURN_TYPES, ("IMAGE",))
         self.assertEqual(schema["model"][0], [runtime.MODEL_NAME])
-        self.assertEqual(schema["upscale_factor"][0], ["x4", "x2"])
+        self.assertEqual(schema["upscale_factor"][0], ["x4", "x2", "x1"])
         self.assertEqual(schema["creativity"][1]["default"], 4)
         self.assertNotIn("seed", schema)
 
@@ -155,7 +163,7 @@ class OfficialPipelineTests(unittest.TestCase):
                             self.assertTrue(torch.equal(original.reshape(-1).view(torch.uint8), copied.reshape(-1).view(torch.uint8)))
             runtime.validate_bundle(bundle)
             device = torch.device("cuda", torch.cuda.current_device())
-            packed = pack_checkpoint(sharded, bundle.parent / "Kandinsky-ImageSR-2.0-single.safetensors")
+            packed = pack_checkpoint(sharded, bundle.parent / packed_format.PACKED_NAME)
             with patch.object(nodes, "model_roots", return_value=[packed.parent]):
                 self.assertIn(packed.name, nodes.model_names())
                 self.assertEqual(nodes.resolve_bundle(packed.name), packed.resolve())
@@ -163,7 +171,7 @@ class OfficialPipelineTests(unittest.TestCase):
             try:
                 source = torch.rand(2, 9, 11, 3)  # odd-sized; multiple overlapping tiles at both scales
                 store = runtime.PipelineRuntime()
-                for factor, creativity in ((2, 0), (4, 4), (2, 8)):
+                for factor, creativity in ((1, 4), (1, 0), (1, 8), (2, 0), (4, 4), (2, 8)):
                     expected = torch.cat([
                         direct(im.permute(2, 0, 1), upscale_factor=factor, creativity=creativity, output_type="pt").images
                         for im in source
@@ -181,6 +189,21 @@ class OfficialPipelineTests(unittest.TestCase):
                                     self.assertTrue(all(p.device.type == "cpu" for p in model.parameters()))
             finally:
                 direct.to("cpu")
+
+
+    def test_old_model_stays_x2_x4_and_rejects_x1_before_loading(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "legacy"
+            tiny_baked_bundle(source, legacy=True)
+            packed = pack_checkpoint(source, Path(directory) / packed_format.LEGACY_PACKED_NAME)
+            self.assertEqual(runtime.model_factors(packed), (2, 4))
+            self.assertEqual(runtime.load_official_pipeline(packed).upscale_factors, (2, 4))
+            with patch.object(runtime, "load_official_pipeline", side_effect=AssertionError("loaded an unsupported model")):
+                with self.assertRaisesRegex(ValueError, "only supports x2, x4"):
+                    runtime.PipelineRuntime().upscale(
+                        packed, torch.zeros(1, 7, 5, 3), device=torch.device("cuda"), factor=1,
+                        creativity=4, memory_mode="low_vram", before_image=lambda: None, after_image=lambda: None,
+                    )
 
 
 if __name__ == "__main__":
