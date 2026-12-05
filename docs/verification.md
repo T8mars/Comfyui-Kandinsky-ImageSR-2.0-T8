@@ -1,5 +1,14 @@
 # Verification
 
+## 1.2.0
+
+- TorchAO FP8: full-size exported weights loaded with the existing BF16 single file as the VAE/config base. Windows ComfyUI with an RTX 4060 Ti saved RGB output at ×1, ×2 and ×4 in `low_vram`.
+- FlashAttention 2: Linux on the RTX 4060 Ti with PyTorch 2.10.0+cu128 and flash-attn 2.8.1 completed 200 FA2 dispatches across four ×4 tiles. A separate ComfyUI 0.46.0 offline workflow selected `flash` and saved a 337×303 ×1 image using the full checkpoint.
+- VAE: a ComfyUI fixture verified encoder-only compilation. A full-weight BF16 ×1 run executed VAE encoder and decoder autotuning and saved the 337×303 result. Autotuning is opt-in and the first run can take several minutes.
+- Standalone CPU: the full BF16 single file at ×1 in compatibility mode matched upstream's full BF16 directory pixel-for-pixel with the same CPU compatibility kernels. Eager BF16 also passed fixture tests.
+- Compatibility: BF16 ×1/×2/×4 and legacy ×2/×4 ComfyUI image regressions exactly matched their original PNG outputs.
+- Dual GPU: device routing and cleanup have unit coverage. Two physical CUDA devices were not available for integration testing, so the option is experimental.
+
 ## 1.1.0 — native-resolution restoration
 
 The published [BF16 single file](https://huggingface.co/t8star/Kandinsky-ImageSR-2.0-Comfy) uses official model revision [44f9514](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/tree/44f95143faaac940723baba66e82ad01e8f0cba7) and runtime [908daa1](https://github.com/kandinskylab/kandinsky-image-sr/tree/908daa1a26cf942b1ecb06a0b02cab5776e39bb6). Both original weight files matched their published SHA-256 checksums before packing; the packed tensor payloads were re-read and verified.

@@ -45,7 +45,7 @@ For **TorchAO FP8**, install the official TorchAO version compatible with the ex
 | `memory_mode` | `low_vram` offloads DiT blocks to RAM; `full_gpu` places both models on the GPU during inference. Both return weights to RAM at the end. |
 | `compile_mode` | `off` by default, VAE encoder, decoder, both, or VAE autotune. Autotune compiles both stages using the upstream max-autotune mode without CUDA graphs. Options starting with `dit_` also compile transformer blocks and require `full_gpu`. The first call may take much longer; compiled results need not be pixel-identical. |
 | `attention` | `native` = PyTorch SDPA (default); `auto` uses FlashAttention-2 when available; `flash` explicitly requests FlashAttention-2 and fails instead of silently falling back. |
-| `secondary_device` | `none` by default. With `full_gpu`, choose a visible second CUDA GPU distinct from ComfyUI's primary GPU. The upstream pipeline splits tiles across the two GPUs; each GPU holds a full model replica. A single tile uses only the primary GPU. |
+| `secondary_device` | **Experimental; not yet validated on two physical GPUs.** `none` by default. With `full_gpu`, choose a visible second CUDA GPU distinct from ComfyUI's primary GPU. The upstream pipeline splits tiles across the two GPUs; each GPU holds a full model replica. A single tile uses only the primary GPU. |
 
 Supports RGB `IMAGE` batches. No alpha masks, prompts, or seed. The official 1024-pixel output tiles, overlap, and blend are retained; the stitching canvas grows with the output size and can still require substantial VRAM on large images.
 

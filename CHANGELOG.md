@@ -1,5 +1,13 @@
 # Changes
 
+## 1.2.0
+
+- Support the official TorchAO FP8 transformer directory format, including low-VRAM execution.
+- Add opt-in FlashAttention 2, VAE encoder compilation, and autotuning of both VAE stages. Keep native SDPA and compilation off by default.
+- Add offline standalone CPU inference for the existing BF16 models, with an opt-in compatibility mode for CPUs without fast BF16 kernels.
+- Add experimental dual-CUDA tile scheduling. This path has unit coverage but has not been validated on two physical GPUs.
+- Keep the existing BF16 model downloads and workflows compatible. FlashAttention 3 is not included.
+
 ## 1.1.1
 
 - Record runtime provenance hashes from the canonical LF Git files so they match Registry archives on all platforms. No inference changes.
